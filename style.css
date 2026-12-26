@@ -49,3 +49,5 @@ dialog{border:1px solid var(--ink);border-radius:9px;background:var(--bg);color:
 .dh{overflow:hidden}.dh span{white-space:nowrap}.dh i{display:inline-block;font-style:normal;min-width:16px;padding:0 4px;font-weight:600}.dcol.lit .dbody::before,.dcol.lit .dbody::after{border-color:light-dark(#2f6fd0,#7db0ff)}.dev.lit{border-color:light-dark(#2f6fd0,#7db0ff);box-shadow:0 0 0 1px light-dark(#2f6fd0,#7db0ff)}.dev svg{overflow:visible}
 .drw b{display:grid;place-items:center;width:44px;height:44px;margin:2px auto;border-radius:50%;background:radial-gradient(var(--bg) 60%,transparent 62%),conic-gradient(light-dark(#2f6fd0,#7db0ff) calc(var(--p,1)*360deg),var(--line) 0)}
 @keyframes fresh{from{background:light-dark(#cfe0fb,#2c4a78)}to{background:none}}.scroll tr.new td{animation:fresh 1.2s ease-out}.collect label{white-space:nowrap}.collect label input{width:16px;height:16px;vertical-align:-3px}
+
+#state{color:var(--ink);opacity:.7;font-size:13px;white-space:nowrap}#top>#title{min-width:0}#who{width:100%;padding:9px;font-size:16px}
