@@ -24,7 +24,7 @@ Upload everything in this folder, keeping the names, to any web host. The addres
 Try it: `?open=lessons/example-class.csv`. The built-in samples have links too: `?sample=penguins`, `faithful`, `classd`, `dice`, `cats`.
 
 ## Where student work lives
-In the student's own browser, on that Chromebook. Nothing is sent anywhere. Save downloads a file they can hand in or open later; a shared or wiped Chromebook will not keep unsaved work.
+In the student's own browser, on that Chromebook. Student work and data are never sent anywhere. The page does fetch its font from jsDelivr, a public file host; if a school filter blocks that, the app uses the Chromebook's own font and works the same. Save downloads a file they can hand in or open later; a shared or wiped Chromebook will not keep unsaved work.
 
 ## Animation
 Motion is part of the lesson. On the slower speeds the sampler shows each choice being made: the balls tumble, the spinner spins, the value rises into its heading, and the finished case joins the table and the plot. Move the speed slider at any time, even during a run. Press Esc to stop.
