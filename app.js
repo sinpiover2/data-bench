@@ -3,7 +3,14 @@ let hist=[],fut=[],active=null;const views={};
 const snap=()=>JSON.stringify(doc),push=()=>{hist.push(snap());if(hist.length>40)hist.shift();fut=[]},act=f=>{push();f();render()};
 const obj=id=>doc.objs.find(o=>o.id==id),desk=$('desk');
 let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,4200)}
-let sv;function touch(){clearTimeout(sv);sv=setTimeout(()=>{try{localStorage.setItem('databench-v1',snap())}catch{}},500)}
+// Two safety nets in this browser: the latest desk, and the latest desk for each lesson link.
+let sv,lesson=null,fh=null,dirty=false,settled=false;const LK='databench-lesson:';
+function showState(){const n=$('state');if(n)n.textContent=!settled?'':dirty?(fh?'Unsaved changes':'Not saved yet'):fh?'Saved':''}
+function keep(){const t=snap();try{localStorage.setItem('databench-v1',t)}catch{}
+ if(!lesson)return;const w=JSON.stringify({at:Date.now(),doc:t}),all=()=>Object.keys(localStorage).filter(k=>k.startsWith(LK)&&k!=LK+lesson).map(k=>{let at=0;try{at=JSON.parse(localStorage[k]).at}catch{}return[k,at]}).sort((a,b)=>a[1]-b[1]);
+ try{const o=all();while(o.length>9)localStorage.removeItem(o.shift()[0]);localStorage.setItem(LK+lesson,w)}catch{try{const o=all()[0];if(o)localStorage.removeItem(o[0]);localStorage.setItem(LK+lesson,w)}catch{}}}
+function touch(){if(!settled)return;dirty=true;showState();clearTimeout(sv);sv=setTimeout(()=>{sv=0;keep()},500)}
+addEventListener('pagehide',()=>{if(sv){clearTimeout(sv);sv=0;keep()}});
 const icon=d=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.innerHTML=d;return s};
 
 // ---- menus and small forms ----
@@ -150,21 +157,43 @@ function axisMenu(o,k,x,y){const c=C(o.coll),s=o[k],n=isNum(c,s.a),num=(l,key,v)
 
 // ---- files ----
 let dl=null;const inClaude=!!window.claude?.use;if(inClaude)Promise.resolve(window.claude.use('downloads')).then(d=>dl=d).catch(()=>{});
-async function give(name,blob){try{if(dl)await dl.save({filename:name,data:blob});else if(inClaude){toast('Saving is not available in this view.');return}else{const u=URL.createObjectURL(blob),a=el('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5e3)}toast('Saved '+name)}catch(e){if(e?.code!='declined')toast('That did not save. Try again in a moment.')}}
+const download=(name,blob)=>{const u=URL.createObjectURL(blob),a=el('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5e3)};
+const write=async(h,blob)=>{const w=await h.createWritable();try{await w.write(blob);await w.close()}catch(e){await w.abort?.().catch(()=>{});throw e}};
+const canPick=()=>!inClaude&&!dl&&!!window.showSaveFilePicker&&window===top;
+// Ask where to put a file. Gives the file's handle, null when the student cancels, or undefined when this browser or school does not allow choosing.
+async function place(name,blob){if(!canPick())return;const ext=name.slice(name.lastIndexOf('.')),mime={'.json':'application/json','.csv':'text/csv','.png':'image/png'}[ext];
+ try{return await showSaveFilePicker({id:'databench',suggestedName:name,types:[{description:{'.json':'Data Bench file','.csv':'Data (CSV)','.png':'Picture'}[ext],accept:{[mime]:[ext]}}]})}catch(e){if(e?.name=='AbortError')return null}}
+async function give(name,blob){try{if(dl)await dl.save({filename:name,data:blob});else if(inClaude){toast('Saving is not available in this view.');return false}
+  else{const h=await place(name,blob);if(h===null)return false;if(h){await write(h,blob);toast('Saved '+h.name);return h}
+   download(name,blob);toast(`Saved ${name} to Downloads. Move it to Google Drive if you want to keep it there.`);return true}
+  toast('Saved '+name);return true}catch(e){if(e?.code!='declined')toast('That did not save. Try again, or choose a different place.');return false}}
 const fname=t=>(t||'Untitled').replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'Untitled';
 const csv=c=>[c.attrs.map(ttl),...c.rows.map(r=>c.attrs.map(a=>r[a.id]??''))].map(r=>r.map(v=>/[",\n]/.test(v)?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n');
 function picture(o){const v=views[o.id],c=v.canvas,q=el('canvas',{width:c.width,height:c.height}),x=q.getContext('2d');x.fillStyle=K.bg;x.fillRect(0,0,q.width,q.height);x.drawImage(c,0,0);q.toBlob(b=>give(fname(doc.title)+' plot.png',b))}
-const saveDoc=()=>give(fname(doc.title)+'.json',new Blob([JSON.stringify({app:'data-bench',...doc})],{type:'application/json'}));
+const pack=()=>new Blob([JSON.stringify({app:'data-bench',...doc})],{type:'application/json'});
+const unmark=t=>{if(snap()==t){dirty=false;showState()}};
+let saving=false;
+async function saveDoc(copy){if(saving)return;saving=true;try{const t=snap();
+  if(fh&&copy!==true)try{await write(fh,pack());toast('Saved '+fh.name);unmark(t);return}catch{toast('That file could not be reached. Choose where to save.');fh=null;showState()}
+  const h=await give(fname(doc.title)+'.json',pack());if(!h)return;if(h!==true)fh=h;unmark(t)}finally{saving=false}}
+// The first save asks whose work it is, so that thirty files do not arrive with one name.
+function save(){if(fh||doc.who!==undefined)return saveDoc();$('who').value='';const p=canPick();$('wheret').textContent='Your name goes in the file name. '+(p?'Next, choose where to save. On a school Chromebook, look for Google Drive in the list on the left.':'The file goes to your Downloads folder.');$('whogo').textContent=p?'Choose where to save':'Save';$('named').showModal();$('who').focus()}
+function named(){const n=$('who').value.trim();$('named').close();doc.who=n;if(n&&!doc.title.includes(n)){doc.title+=' - '+n;$('title').value=doc.title}touch();saveDoc()}
+$('who').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();named()}};$('whogo').onclick=named;$('whono').onclick=()=>$('named').close();
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()=='s'){e.preventDefault();if(!document.querySelector('dialog[open]'))save()}});
+async function openPick(){if(!canPick()||!window.showOpenFilePicker)return $('file').click();let h;
+ try{[h]=await showOpenFilePicker({id:'databench',types:[{description:'Data Bench files and data',accept:{'application/json':['.json'],'text/csv':['.csv'],'text/plain':['.tsv','.txt']}}]})}catch(e){if(e?.name!='AbortError')$('file').click();return}
+ if(await openFile(await h.getFile())=='doc'){fh=h;dirty=false;showState()}}
 function valid(d){return d&&typeof d=='object'&&d.colls&&typeof d.colls=='object'&&Array.isArray(d.objs)&&Number.isFinite(d.next)&&Object.values(d.colls).every(c=>Array.isArray(c.attrs)&&Array.isArray(c.rows)&&c.attrs.every(a=>a.id&&typeof a.name=='string'))&&d.objs.every(o=>TITLE[o.kind]&&o.id&&[o.X,o.Y,o.w,o.h].every(Number.isFinite)&&(!('coll'in o)||d.colls[o.coll])&&(o.kind!='plot'||o.x&&o.y&&o.avg&&Array.isArray(o.hide)&&Array.isArray(o.ink)))}
-const forget=()=>{for(const k in sel)delete sel[k];for(const k in curCase)delete curCase[k]};
+const forget=()=>{fh=null;lesson=null;for(const k in sel)delete sel[k];for(const k in curCase)delete curCase[k]};
 function openDoc(d){if(!valid(d)){toast('This is not a Data Bench file.');return false}push();forget();const{app,...r}=d;setDoc({title:'Untitled',v:2,...r});return true}
 function bring(R,name){if(R.length<2){toast('That needs a row of headings and at least one row of data.');return false}act(()=>{const c=collFrom(R,name);if(doc.objs.length==0)doc.title=name;const k=addObj({kind:'cards',coll:c.id});addObj(newPlot(c.id));});return true}
-async function openFile(f){const t=await f.text();$('dlg').close();try{/^\s*\{/.test(t)?openDoc(JSON.parse(t)):bring(parseText(t),f.name.replace(/\.\w+$/,''))}catch{toast('This file could not be read. Open a Data Bench file or a CSV.')}}
+async function openFile(f){const t=await f.text();$('dlg').close();try{if(/^\s*\{/.test(t))return openDoc(JSON.parse(t))&&'doc';bring(parseText(t),f.name.replace(/\.\w+$/,''))}catch{toast('This file could not be read. Open a Data Bench file or a CSV.')}}
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openFile(f)};addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files[0])openFile(e.dataTransfer.files[0])});
 $('pno').onclick=()=>$('dlg').close();$('pfile').onclick=()=>$('file').click();$('pgo').onclick=()=>{if(bring(parseText($('ptext').value),'Our data')){$('ptext').value='';$('dlg').close()}};
 $('title').onchange=e=>{doc.title=e.target.value.trim()||'Untitled';touch()};
-$('bfile').onclick=e=>menu(e.currentTarget,[{t:'New',f:()=>{push();forget();setDoc({v:2,next:1,title:'Untitled',colls:{},objs:[]})}},{t:'Open…',f:()=>$('file').click()},{t:'Save',f:saveDoc},'-',{t:'Add a picture…',f:addPic},{t:'Show hidden objects',off:!doc.objs.some(o=>o.hid),f:()=>act(()=>doc.objs.forEach(o=>delete o.hid))},'-',{h:'Sample documents'},...Object.keys(SAMPLES).map(k=>({t:SAMPLES[k].t,f:()=>sample(k)})),'-',{t:'Save this data as CSV',off:!curColl(),f:()=>give(fname(curColl().name)+'.csv',new Blob([csv(curColl())],{type:'text/csv'}))},'-',{t:'About Data Bench and TinkerPlots',f:()=>$('about').showModal()}]);
-$('bdata').onclick=()=>$('dlg').showModal();$('bsave').onclick=saveDoc;
+$('bfile').onclick=e=>menu(e.currentTarget,[{t:'New',f:()=>{push();forget();setDoc({v:2,next:1,title:'Untitled',colls:{},objs:[]})}},{t:'Open…',f:openPick},{t:'Save',f:save},{t:'Save a copy…',f:()=>saveDoc(true)},'-',{t:'Add a picture…',f:addPic},{t:'Show hidden objects',off:!doc.objs.some(o=>o.hid),f:()=>act(()=>doc.objs.forEach(o=>delete o.hid))},'-',{h:'Sample documents'},...Object.keys(SAMPLES).map(k=>({t:SAMPLES[k].t,f:()=>sample(k)})),'-',{t:'Save this data as CSV',off:!curColl(),f:()=>give(fname(curColl().name)+'.csv',new Blob([csv(curColl())],{type:'text/csv'}))},'-',{t:'About Data Bench and TinkerPlots',f:()=>$('about').showModal()}]);
+$('bdata').onclick=()=>$('dlg').showModal();$('bsave').onclick=save;
 $('aboutx').onclick=()=>$('about').close();
 $('btidy').onclick=()=>act(()=>{const W=desk.clientWidth;let x=8,y=8,h=0;const o=[...doc.objs.filter(o=>!o.hid)].sort((a,b)=>a.Y-b.Y||a.X-b.X);for(const q of o){q.w=Math.min(q.w,W-16);if(x+q.w>W-6){x=8;y+=h+8;h=0}q.X=x;q.Y=y;x+=q.w+8;h=Math.max(h,q.h)}});
 
@@ -186,10 +215,14 @@ let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{for(co
 for(const b of document.querySelectorAll('#hello button'))b.onclick=()=>b.dataset.s?sample(b.dataset.s):$('dlg').showModal();
 window.claude?.hot?.snapshot?.(()=>({doc}));
 // A lesson link: index.html?open=lessons/name.json (or .csv), or ?sample=dice. Files must be on the same site.
-async function start(h){theme();let d=h?.doc;const q=new URLSearchParams(location.search),f=q.get('open'),k=q.get('sample');
- if(f)try{const u=new URL(f,location.href);if(u.origin!=location.origin)throw 0;const r=await fetch(u);if(!r.ok)throw 0;const t=await r.text();if(/^\s*\{/.test(t))openDoc(JSON.parse(t));else bring(parseText(t),decodeURIComponent(u.pathname.split('/').pop()).replace(/\.\w+$/,''));hist=[];buttons();return}catch{toast('That lesson could not be opened. Check the link.')}
- if(Object.hasOwn(SAMPLES,k||'')){sample(k);hist=[];buttons();return}
- if(!valid(d))try{d=JSON.parse(localStorage.getItem('databench-v1')||localStorage.getItem('dotwork-v3')||localStorage.getItem('dotwork-v2'))}catch{}
- if(valid(d))setDoc(d);else sample('penguins');hist=[];buttons()}
+async function start(h){theme();let d=h?.doc;const q=new URLSearchParams(location.search),f=q.get('open'),k=q.get('sample');let mine=null,ok=false;
+ if(f)try{const u=new URL(f,location.href);if(u.origin!=location.origin)throw 0;const r=await fetch(u);if(!r.ok)throw 0;const t=await r.text();if(/^\s*\{/.test(t)){const j=JSON.parse(t);delete j.who;ok=openDoc(j)}else ok=bring(parseText(t),decodeURIComponent(u.pathname.split('/').pop()).replace(/\.\w+$/,''));mine='open='+u.pathname}catch{toast('That lesson could not be opened. Check the link.')}
+ else if(Object.hasOwn(SAMPLES,k||'')){sample(k);ok=true;mine='sample='+k}
+ if(ok){hist=[];buttons();lesson=mine;let b;try{b=JSON.parse(localStorage.getItem(LK+mine))}catch{}let was;try{was=JSON.parse(b.doc)}catch{}
+  if(valid(was))await new Promise(go=>{$('backt').textContent=`You worked on this ${new Date(b.at).toLocaleString([],{weekday:'long',hour:'numeric',minute:'2-digit'})}.`;$('again').showModal();$('again').oncancel=e=>e.preventDefault();
+   $('goon').onclick=()=>{$('again').close();setDoc(was);hist=[];buttons();dirty=true;go()};$('anew').onclick=()=>{$('again').close();go()}});
+  setTimeout(()=>{settled=true;showState()},400);return}
+ if(!valid(d))try{d=JSON.parse(localStorage.getItem('databench-v1')||localStorage.getItem('dotwork-v3')||localStorage.getItem('dotwork-v2'));dirty=valid(d)}catch{}
+ if(valid(d))setDoc(d);else sample('penguins');hist=[];buttons();setTimeout(()=>{settled=true;showState()},400)}
 const hot=window.claude?.hot;hot?.ready?hot.ready(start):start(hot?.data);
 if('serviceWorker'in navigator&&!inClaude&&/^https?:/.test(location.protocol)&&window===top)navigator.serviceWorker.register('sw.js').catch(()=>{});

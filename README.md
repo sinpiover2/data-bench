@@ -24,7 +24,13 @@ Upload everything in this folder, keeping the names, to any web host. The addres
 Try it: `?open=lessons/example-class.csv`. The built-in samples have links too: `?sample=penguins`, `faithful`, `classd`, `dice`, `cats`.
 
 ## Where student work lives
-In the student's own browser, on that Chromebook. Student work and data are never sent anywhere. The page does fetch its font from jsDelivr, a public file host; if a school filter blocks that, the app uses the Chromebook's own font and works the same. Save downloads a file they can hand in or open later; a shared or wiped Chromebook will not keep unsaved work.
+Wherever the student chooses. The first **Save** asks for a name, then opens Chrome's own "choose where to save" window. On a Chromebook that window can include Google Drive. After that, **Save** (or Ctrl+S) updates the same file. **File > Save a copy** picks a new place, and **File > Open** brings work back.
+
+If the browser or the school does not allow choosing a place, the file goes to Downloads instead.
+
+Data Bench also keeps a backup in that browser for each lesson link. When a student comes back to a link, it asks whether to continue or start over. A shared or wiped Chromebook will not keep this backup, so students should still press Save.
+
+Student work and data go only where the student saves them. The page does fetch its font from jsDelivr, a public file host; if a school filter blocks that, the app uses the Chromebook's own font and works the same.
 
 ## Animation
 Motion is part of the lesson. On the slower speeds the sampler shows each choice being made: the balls tumble, the spinner spins, the value rises into its heading, and the finished case joins the table and the plot. Move the speed slider at any time, even during a run. Press Esc to stop.
